@@ -1,0 +1,43 @@
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Runtime logs
+*.log
+runtime_monitor.jsonl
+
+# Generated database files and backups
+*.db
+*.sqlite
+*.sqlite3
+*.sql.bak
+
+# Editor and operating system files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Duplicate downloaded project
+GyanPustak-main/
+
+# Potentially sensitive demo database data
+seed_demo.sql
+
+# Local test scripts
+test_admin_monitor.py
+test_monitor.py

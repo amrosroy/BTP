@@ -1,8 +1,17 @@
 import streamlit as st
 from streamlit_option_menu import option_menu
 from database import get_connection
-from student import show_footer 
+from student import show_footer
 from auth import hash_password
+from runtime_monitor import (
+    check_before_removal,
+    capture_tickets_before_removal,
+    check_tickets_after_removal,
+)
+from runtime_monitor import (
+    record_event,
+    update_activity_alert
+)
 
 def apply_sidebar_fix():
     st.markdown("""
@@ -283,6 +292,18 @@ def show_super_admin_dashboard():
                                                 (employee_id, gender, salary, aadhaar_number)
                                             VALUES (%s, %s, %s, %s)
                                         """, (uid, gender, salary, aadhaar))
+                                        # Record successful employee addition
+                                        record_event(
+                                            cursor,
+                                            user['user_id'],
+                                            "ADD_EMPLOYEE",
+                                            uid,
+                                            "SUCCESS",
+                                            {"employee_role": role_choice}
+                                        )
+
+                                        # Check whether the activity threshold is reached
+                                        update_activity_alert(cursor, user['user_id'])
                                         conn.commit()
                                         role_label = role_choice.replace('_', ' ').title()
                                         st.session_state['toast_message'] = (
@@ -411,23 +432,47 @@ def show_super_admin_dashboard():
                                     use_container_width=True,
                                     type="primary"
                                 ):
+                                    old_salary = float(emp['salary'] or 0)
+
                                     try:
                                         cursor.execute("""
                                             UPDATE employee_details
                                             SET salary = %s
                                             WHERE employee_id = %s
                                         """, (new_salary, emp['user_id']))
-                                        conn.commit()
-                                        st.session_state['toast_message'] = (
-                                            f"Changes Updated! Salary updated for "
-                                            f"{emp['first_name']} {emp['last_name']}!"
+
+                                        if cursor.rowcount != 1:
+                                            raise Exception("Salary could not be updated.")
+
+                                        # Record successful salary update
+                                        record_event(
+                                            cursor,
+                                            user['user_id'],
+                                            "UPDATE_SALARY",
+                                            emp['user_id'],
+                                            "SUCCESS",
+                                            {
+                                                "old_salary": old_salary,
+                                                "new_salary": new_salary
+                                            }
                                         )
-                                        st.session_state['toast_icon'] = "🎉"
-                                        st.rerun()
+
+                                        # Check activity threshold
+                                        update_activity_alert(
+                                            cursor, user['user_id']
+                                        )
+                                        conn.commit()
+
                                     except Exception as e:
                                         conn.rollback()
                                         st.error(f"Error: {e}")
-
+                                    else:
+                                        st.session_state['toast_message'] = (
+                                        f"Changes Updated! Salary updated for "
+                                        f"{emp['first_name']} {emp['last_name']}!"
+                                        )
+                                        st.session_state['toast_icon'] = "🎉"
+                                        st.rerun()
                         st.markdown("")
 
                         # ── Remove Employee Button ──
@@ -443,17 +488,82 @@ def show_super_admin_dashboard():
                                 key=f"rem_emp_{emp['user_id']}",
                                 use_container_width=True
                             ):
-                                cursor.execute(
-                                    "DELETE FROM users WHERE user_id = %s",
-                                    (emp['user_id'],)
+                                active_tickets = check_before_removal(
+                                    cursor, emp['user_id']
                                 )
-                                conn.commit()
-                                st.session_state['toast_message'] = (
-                                    f"Changes Updated! "
-                                    f"{emp['first_name']} {emp['last_name']} removed."
-                                )
-                                st.session_state['toast_icon'] = "🎉"
-                                st.rerun()
+
+                                if active_tickets:
+                                    ticket_ids = [
+                                        str(ticket["ticket_id"])
+                                        for ticket in active_tickets
+                                    ]
+
+                                    st.error(
+                                        f"Cannot remove {emp['first_name']} "
+                                        f"{emp['last_name']}. "
+                                        f"This employee has unfinished tickets: "
+                                        f"{', '.join(ticket_ids)}. "
+                                        f"Please reassign or complete them first."
+                                    )
+
+                                else:
+                                    tickets_before = capture_tickets_before_removal(
+                                        cursor, emp['user_id']
+                                    )
+
+                                    try:
+                                        cursor.execute(
+                                            "DELETE FROM users WHERE user_id = %s",
+                                            (emp['user_id'],)
+                                        )
+
+                                        if cursor.rowcount != 1:
+                                            raise Exception("Employee could not be removed.")
+
+                                        # Record successful employee removal
+                                        record_event(
+                                            cursor,
+                                            user['user_id'],
+                                            "REMOVE_EMPLOYEE",
+                                            emp['user_id'],
+                                            "SUCCESS",
+                                            {
+                                                "employee_name": (
+                                                    f"{emp['first_name']} {emp['last_name']}"
+                                                )
+                                            }
+                                        )
+
+                                        # Check activity threshold
+                                        update_activity_alert(
+                                            cursor, user['user_id']
+                                        )
+
+                                        conn.commit()
+
+                                    except Exception as e:
+                                        conn.rollback()
+                                        st.error(f"Error: {e}")
+                                    else:
+                                        # Transaction succeeded and was committed.
+                                        try:
+                                            violations = check_tickets_after_removal(
+                                                cursor,
+                                                emp['user_id'],
+                                                tickets_before
+                                            )
+                                        except Exception as e:
+                                            st.warning(
+                                                f"Employee was removed, but post-removal "
+                                                f"monitoring encountered an error: {e}"
+                                            )
+
+                                        st.session_state['toast_message'] = (
+                                            f"Changes Updated! "
+                                            f"{emp['first_name']} {emp['last_name']} removed."
+                                        )
+                                        st.session_state['toast_icon'] = "🎉"
+                                        st.rerun()
             else:
                 if search:
                     st.info(

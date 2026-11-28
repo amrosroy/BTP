@@ -5,6 +5,7 @@ from student import show_student_dashboard
 from customer_support import show_cs_dashboard
 from administrator import show_admin_dashboard
 from super_admin import show_super_admin_dashboard
+from security_monitor import show_security_monitor_dashboard
 
 # ── Page config ──
 st.set_page_config(
@@ -212,6 +213,8 @@ else:
             show_admin_dashboard()
         elif role == 'super_admin':
             show_super_admin_dashboard()
+        elif role == 'security_monitor':
+            show_security_monitor_dashboard()
         else:
             st.error("Unknown role. Please contact support.")
             if st.button("Go to Login"):

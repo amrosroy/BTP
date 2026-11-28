@@ -1,8 +1,12 @@
 import streamlit as st
 from streamlit_option_menu import option_menu
 from database import get_connection
-from student import show_profile, show_footer 
+from student import show_profile, show_footer
 from datetime import date
+from runtime_monitor import (
+    record_event,
+    update_policy_alert
+)
 
 def logout():
     try:
@@ -261,14 +265,40 @@ def show_admin_dashboard():
                                     key=f"del_book_{book['book_id']}",
                                     use_container_width=True
                                 ):
-                                    cursor.execute(
-                                        "DELETE FROM books WHERE book_id = %s",
-                                        (book['book_id'],)
-                                    )
-                                    conn.commit()
-                                    st.session_state['toast_message'] = "Changes Updated! Book deleted."
-                                    st.session_state['toast_icon'] = "🎉"
-                                    st.rerun()
+                                    book_id = book['book_id']
+                                    try:
+                                        cursor.execute(
+                                            "DELETE FROM books WHERE book_id = %s",
+                                            (book['book_id'],)
+                                        )
+                                        if cursor.rowcount != 1:
+                                            raise Exception("Book could not be deleted.")
+                                        # Record successful book removal
+                                        record_event(
+                                            cursor,
+                                            user['user_id'],
+                                            "REMOVE_BOOK",
+                                            book_id,
+                                            "SUCCESS",
+                                            {
+                                                "book_title": book['title']
+                                            }
+                                        )
+                                        update_policy_alert(
+                                            cursor,
+                                            user['user_id'],
+                                            ('ADD_BOOK', 'UPDATE_STOCK', 'REMOVE_BOOK'),
+                                            'ADMIN_BOOK_ACTIVITY',
+                                            10,
+                                            5
+                                        )
+                                        conn.commit()
+                                        st.session_state['toast_message'] = "Changes Updated! Book deleted."
+                                        st.session_state['toast_icon'] = "🎉"
+                                        st.rerun()
+                                    except Exception as e:
+                                        conn.rollback()
+                                        st.error(f"Error: {e}")
                 else:
                     st.info("No books yet. Add some books!")
 
@@ -348,6 +378,25 @@ def show_admin_dashboard():
                                                 "INSERT INTO book_keywords VALUES (%s,%s)",
                                                 (book_id, kw)
                                             )
+                                # Record successful book addition
+                                record_event(
+                                    cursor,
+                                    user['user_id'],
+                                    "ADD_BOOK",
+                                    book_id,
+                                    "SUCCESS",
+                                    {
+                                        "book_title": title
+                                    }
+                                )
+                                update_policy_alert(
+                                    cursor,
+                                    user['user_id'],
+                                    ('ADD_BOOK', 'UPDATE_STOCK', 'REMOVE_BOOK'),
+                                    'ADMIN_BOOK_ACTIVITY',
+                                    10,
+                                    5
+                                )
                                 conn.commit()
                                 st.session_state['toast_message'] = f"Changes Updated! Book '{title}' added!"
                                 st.session_state['toast_icon'] = "🎉"
@@ -372,14 +421,45 @@ def show_admin_dashboard():
                         )
                         new_qty = st.number_input("New Quantity", min_value=0, step=1)
                         if st.form_submit_button("Update Stock", type="primary"):
-                            cursor.execute(
-                                "UPDATE books SET quantity = %s WHERE book_id = %s",
-                                (new_qty, book_options[selected_book])
-                            )
-                            conn.commit()
-                            st.session_state['toast_message'] = "Changes Updated! Stock updated!"
-                            st.session_state['toast_icon'] = "🎉"
-                            st.rerun()
+                            book_id = book_options[selected_book]
+
+                            try:
+                                cursor.execute(
+                                    "UPDATE books SET quantity = %s WHERE book_id = %s",
+                                    (new_qty, book_id)
+                                )
+
+                                if cursor.rowcount != 1:
+                                    raise Exception("Book stock could not be updated.")
+
+                                # Record successful stock update
+                                record_event(
+                                    cursor,
+                                    user['user_id'],
+                                    "UPDATE_STOCK",
+                                    book_id,
+                                    "SUCCESS",
+                                    {
+                                        "new_quantity": new_qty
+                                    }
+                                )
+                                update_policy_alert(
+                                    cursor,
+                                    user['user_id'],
+                                    ('ADD_BOOK', 'UPDATE_STOCK', 'REMOVE_BOOK'),
+                                    'ADMIN_BOOK_ACTIVITY',
+                                    10,
+                                    5
+                                )
+                                conn.commit()
+
+                                st.session_state['toast_message'] = "Changes Updated! Stock updated!"
+                                st.session_state['toast_icon'] = "🎉"
+                                st.rerun()
+
+                            except Exception as e:
+                                conn.rollback()
+                                st.error(f"Error: {e}")
                 else:
                     st.info("No books to update.")
 

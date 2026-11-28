@@ -2,6 +2,10 @@ import streamlit as st
 from streamlit_option_menu import option_menu
 from database import get_connection
 from student import show_footer
+from runtime_monitor import (
+    record_event,
+    update_policy_alert
+)
 
 # ── Logout helper ──
 def logout():
@@ -588,25 +592,67 @@ def show_cs_dashboard():
                                 f"Cancel Order #{order['order_id']}",
                                 key=f"cs_cancel_{order['order_id']}"
                             ):
-                                cursor.execute(
-                                    "UPDATE orders SET order_status = 'canceled' "
-                                    "WHERE order_id = %s",
-                                    (order['order_id'],)
-                                )
-                                for it in items:
+                                order_id = order['order_id']
+
+                                try:
                                     cursor.execute(
-                                        "UPDATE books SET quantity = quantity + %s "
-                                        "WHERE book_id = %s",
-                                        (it['quantity'], it['book_id'])
+                                        """
+                                        UPDATE orders
+                                        SET order_status = 'canceled'
+                                        WHERE order_id = %s
+                                        """,
+                                        (order_id,)
                                     )
-                                conn.commit()
-                                st.session_state['toast_message'] = (
-                                    f"Changes Updated! "
-                                    f"Order #{order['order_id']} "
-                                    f"canceled successfully."
-                                )
-                                st.session_state['toast_icon'] = "🎉"
-                                st.rerun()
+
+                                    if cursor.rowcount != 1:
+                                        raise Exception("Order could not be canceled.")
+
+                                    # Restore book quantities
+                                    for it in items:
+                                        cursor.execute(
+                                            """
+                                            UPDATE books
+                                            SET quantity = quantity + %s
+                                            WHERE book_id = %s
+                                            """,
+                                            (it['quantity'], it['book_id'])
+                                        )
+
+                                    # Record successful cancellation
+                                    record_event(
+                                        cursor,
+                                        user['user_id'],
+                                        "CANCEL_ORDER",
+                                        order_id,
+                                        "SUCCESS",
+                                        {
+                                            "order_id": order_id,
+                                            "total_amount": str(order['total_amount'])
+                                        }
+                                    )
+
+                                    # Evaluate Customer Support monitoring policy
+                                    update_policy_alert(
+                                        cursor,
+                                        user['user_id'],
+                                        ('CANCEL_ORDER',),
+                                        'CUSTOMER_SUPPORT_CANCELLATION',
+                                        10,
+                                        5
+                                    )
+
+                                    conn.commit()
+
+                                    st.session_state['toast_message'] = (
+                                        f"Changes Updated! Order #{order_id} "
+                                        "canceled successfully."
+                                    )
+                                    st.session_state['toast_icon'] = "🎉"
+                                    st.rerun()
+
+                                except Exception as e:
+                                    conn.rollback()
+                                    st.error(f"Error: {e}")
             else:
                 st.info("No orders found.")
 

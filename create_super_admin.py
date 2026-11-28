@@ -5,7 +5,7 @@ import mysql.connector
 DB_CONFIG = {
     'host':     'localhost',
     'user':     'root',
-    'password': 'Krishna@2005',         # ← Change to your MySQL password
+    'password': 'Gyan@2026',         # ← Change to your MySQL password
     'database': 'gyanpustak'
 }
 
@@ -13,10 +13,10 @@ DB_CONFIG = {
 #   SUPER ADMIN DETAILS — CHANGE THESE
 # ══════════════════════════════════════
 SUPER_ADMIN = {
-    'first_name': 'Krishna',
-    'last_name':  'Teja',
-    'email':      'krish@gmail.com',
-    'password':   'krish',
+    'first_name': 'Amros',
+    'last_name':  'roy',
+    'email':      'amros@gmail.com',
+    'password':   'amros@2026',
     'phone':      '+91-9999999999',
     'address':    'GyanPustak HQ, India',
     'gender':     'Male',
